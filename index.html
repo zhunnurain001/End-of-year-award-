@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>NO JAMUS COLLECTION – The Golden Appreciation Experience 2026</title>
 <meta name="claude:search" content="Luxury black-and-gold customer appreciation page for NO JAMUS COLLECTION, a fashion and tailoring brand. Customers enter a private access code, open an animated gift box, and receive a personal reward voucher and, for chosen customers, an award certificate to download. Also known as a gift reveal or loyalty rewards page.">
+<meta http-equiv="Cache-Control" content="no-cache, must-revalidate">
 <meta name="description" content="NO JAMUS COLLECTION, Minna: bridal, traditional, ankara, lace, adire and corporate fashion. Meet our 2026 Golden Appreciation Award winners. We Sew Elegance, We Sew Confidence.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,700;1,500&family=Jost:wght@400;500;600&family=Great+Vibes&display=swap" rel="stylesheet">
@@ -571,6 +572,9 @@ function renderPublic(){
    To remove a customer, delete their line. To change a reward, re-create them
    in the builder (this gives a new code).
    ===================================================================== */
+/* Change this whenever you upload a new version, so phones holding an old copy refresh themselves */
+const PAGE_VERSION = "2026-12-11-v4";
+
 const VAULT = [
   {"s": "Z/cdk+1lKlW5yYbNHXNOaA==", "i": "KOIMJcdrjHCi6fDH", "d": "+tFmYHDJaCqKRxd/FfpoH5jymB5ZKPdF7Cna4z5eOfuFNzrrVpEnmgm0D3fNqMzJdvX9Rc1nSHieJLROQZ+vCY9lN/uLMXwl6mbXnUIjwojBCam8mjA8ByUR9R1G5CVAMK3rCejtlqz53BuzruyYBjWubhpMi249yYkvr43Ujz8Xtv/CLIZRvgmIMsekclluoEAH7/X3C2f4fQ1LRGRKsnNkFPn++pNZZuCdSD1m/h+85O2GqXj4mWoFaVAR8ISEwBx49ijiqUbqSloaWtf+A3dF6A=="},
   {"s": "Iq6zIUpBzbpmYAV4w48k5Q==", "i": "+4cYWx0tzwOdgKKH", "d": "Ju0y0dfM/EkpDbPQJ9T8wLnssAMh76DGn5X9DKcUUEU0tswBcb60H5gp8qphsunauFD3+BTd/unQADgbQERak10eevx0Pti4Tp+SfP6/AwjSAtv4nexqA1jf89tr3v47TbzNXqHEh7NNoNB9p2mEAS5iENGE8xQOuFrpWR/Ca2soMDu0f8NjhM2DcmA4jrtPWquzqlqBEhHNF6PoXubPHDxnXUN0ATLGTPw6oj0kHL0dA9hRuuMuFQBczXGDM4IJt0Zb2WvJl3HtDqr07ws60bfKCQ=="},
@@ -604,12 +608,46 @@ async function tryOpen(code, e){
   const pt = await crypto.subtle.decrypt({name:"AES-GCM",iv:b64(e.i)}, key, b64(e.d));
   return JSON.parse(new TextDecoder().decode(pt));
 }
+/* ---------- Always use the newest records ----------
+   Phones may keep an old saved copy of this page for a few minutes after an
+   update. Before checking a code, the page quietly downloads the newest copy
+   of itself and uses its customer records, so new vouchers show at once. */
+let freshPage = null;
+function getFreshPage(){
+  if(freshPage) return freshPage;
+  if(!/^https?:$/.test(location.protocol)) return (freshPage = Promise.resolve(""));
+  const ctl = ("AbortController" in window) ? new AbortController() : null;
+  const t = setTimeout(()=>ctl && ctl.abort(), 7000);
+  freshPage = fetch(location.pathname + "?fresh=" + Date.now(), {cache:"no-store", signal: ctl ? ctl.signal : undefined})
+    .then(r => r.ok ? r.text() : "").catch(() => "").finally(() => clearTimeout(t));
+  return freshPage;
+}
+async function latestVault(){
+  try{
+    freshPage = null;                          // fetch again at the moment of checking
+    const txt = await getFreshPage();
+    const m = txt.match(/const VAULT = (\[[\s\S]*?\n\]);/);
+    if(m){ const list = JSON.parse(m[1].replace(/\/\*[\s\S]*?\*\//g, "")); if(Array.isArray(list) && list.length) return list; }
+  }catch(_){}
+  return VAULT;                                // fall back to the records in this copy
+}
+/* If this copy is older than the one online, reload once to show the newest site */
+async function checkForUpdate(){
+  try{
+    const m = (await getFreshPage()).match(/const PAGE_VERSION = "([^"]+)"/);
+    if(!m || m[1] === PAGE_VERSION) return;
+    let done = false; try{ done = sessionStorage.getItem("njcReloaded") === m[1]; sessionStorage.setItem("njcReloaded", m[1]); }catch(_){}
+    if(!done && !current) location.reload();
+  }catch(_){}
+}
+
 /* Only the code that was used to lock a record can open it, so no one can read other customers' data from the page source. */
 async function lookupCode(input){
   const code = normCode(input);
   if(code.length < 10) return {status:"empty"};
   if(!window.crypto || !crypto.subtle) return {status:"nocrypto"};
-  for(const e of VAULT){ try{ return {status:"ok", customer: await tryOpen(code,e)}; }catch(_){} }
+  const list = await latestVault();
+  for(const e of list){ try{ return {status:"ok", customer: await tryOpen(code,e)}; }catch(_){} }
   return {status:"none"};
 }
 
@@ -833,7 +871,7 @@ function viewVoucher(){
     window.scrollTo({top:0}); refit(); setTimeout(refit,300);
   }catch(e){}
 }
-window.addEventListener("hashchange",viewVoucher); renderPublic(); viewVoucher();
+window.addEventListener("hashchange",viewVoucher); renderPublic(); viewVoucher(); checkForUpdate();
 </script>
 </body>
 </html>
